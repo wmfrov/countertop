@@ -1,0 +1,1 @@
+- [Desktop first-click confirmation](desktop-first-click.md) — native click-through fix confirmed working on macOS.
