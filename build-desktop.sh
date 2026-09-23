@@ -70,7 +70,7 @@ NPM_REAL="$(readlink -f "$(command -v npm)" 2>/dev/null || true)"
 
 # --- package with Pake -------------------------------------------------------
 echo "▶ Packaging with Pake (first run compiles Rust — a few minutes)…"
-( cd "$APP" && pake ./dist/public/index.html \
+( cd "$APP" && node "$ROOT/scripts/desktop-pake.mjs" "$(command -v pake)" ./dist/public/index.html \
     --name "$APP_NAME" \
     --icon ./build-icon.png \
     --use-local-file \

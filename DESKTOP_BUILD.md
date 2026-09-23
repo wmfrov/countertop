@@ -74,3 +74,42 @@ headlessly: serve `dist/public` and dump the post-JS DOM.
 Edit the frontend (in Replit or locally) → push/pull so `main` has the change →
 `./build-desktop.sh` → install the new `Countertop.dmg`. Never hand-edit the
 generated Tauri/Rust project under Pake's cache; it is regenerated every build.
+
+## First click on an inactive window
+
+Build through `./build-desktop.sh`, not a bare `pake` command. The script uses
+`scripts/desktop-pake.mjs` to copy the installed Pake 3.x template into a temporary
+directory and enable Tauri's macOS `accept_first_mouse(true)` on the native webview
+builder. Pake builds its window directly, so a standalone `acceptFirstMouse`
+JSON setting is not sufficient. No global installation or generated cache source
+is patched, and the temporary copy is removed after packaging.
+
+The helper logs the installed version and refuses unknown builder structures
+instead of silently packaging without the fix. Its transformation was checked
+against the published Pake 3.17.1 template; the Mac's installed version cannot be
+detected from Replit. Keep your existing Pake version when supported rather than
+upgrading blindly. Dependencies must be present in that installation's
+`node_modules`. Rust outputs are reused in
+`~/Library/Caches/Countertop/pake/<version>/target` (or your `CARGO_TARGET_DIR`).
+
+After pulling the changes on your Mac:
+
+1. Quit Countertop, run `./build-desktop.sh`, and replace the installed app using
+   the resulting DMG. Keep the same app name and existing app data.
+2. Leave part of a counter exposed behind your browser. With the browser active,
+   click the counter once: it should activate and increment exactly once.
+3. Repeat with two quick clicks and two slow clicks: each pair should add two.
+   Switching with Cmd-Tab or clicking the title bar must not add anything.
+4. Check decrement, reset, and settings. Click-through applies to the webview,
+   **including these controls**, so reset can act on the first click too.
+5. Quit and reopen to confirm your tallies and settings persist.
+
+The app name, packaging arguments, frontend URL, and storage keys are unchanged.
+There is no synthetic click, focus-triggered increment, or double-click timer.
+The window still gains focus; clicks on another window covering the counter do
+not reach it. Browser behavior is unchanged.
+
+Validation in Linux covers the source transformation and shell syntax:
+`node --test scripts/desktop-pake.test.mjs` and `bash -n build-desktop.sh`.
+**Native compilation and activation-click behavior require macOS and have not
+been verified in Replit.** A browser test cannot establish macOS first-mouse behavior.
