@@ -191,6 +191,63 @@ function useElementSize<T extends HTMLElement>() {
   return [ref, size] as const;
 }
 
+type TauriWindow = { startDragging: () => Promise<void> };
+
+function desktopWindow(): TauriWindow | null {
+  const tauri = (window as { __TAURI__?: { window?: { getCurrentWindow?: () => TauriWindow } } }).__TAURI__;
+  return tauri?.window?.getCurrentWindow?.() ?? null;
+}
+
+// The desktop build has no title bar, so press-and-drag anywhere moves the
+// window. A press that doesn't move stays a normal click (increment etc.).
+function useWindowDrag<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+
+  useEffect(() => {
+    const el = ref.current;
+    const appWindow = desktopWindow();
+    if (!el || !appWindow) return;
+
+    let start: { x: number; y: number } | null = null;
+    let dragged = false;
+
+    const onDown = (e: PointerEvent) => {
+      if (e.button !== 0) return;
+      start = { x: e.screenX, y: e.screenY };
+      dragged = false;
+    };
+    const onMove = (e: PointerEvent) => {
+      if (!start || dragged || (e.buttons & 1) === 0) return;
+      if (Math.hypot(e.screenX - start.x, e.screenY - start.y) < 4) return;
+      dragged = true;
+      start = null;
+      appWindow.startDragging().catch(() => {});
+    };
+    const onUp = () => {
+      start = null;
+    };
+    const onClick = (e: MouseEvent) => {
+      if (!dragged) return;
+      dragged = false;
+      e.stopPropagation();
+      e.preventDefault();
+    };
+
+    el.addEventListener("pointerdown", onDown, true);
+    el.addEventListener("pointermove", onMove, true);
+    window.addEventListener("pointerup", onUp, true);
+    el.addEventListener("click", onClick, true);
+    return () => {
+      el.removeEventListener("pointerdown", onDown, true);
+      el.removeEventListener("pointermove", onMove, true);
+      window.removeEventListener("pointerup", onUp, true);
+      el.removeEventListener("click", onClick, true);
+    };
+  }, []);
+
+  return ref;
+}
+
 /* ------------------------------------------------------------------ */
 /* Counter                                                             */
 /* ------------------------------------------------------------------ */
@@ -563,6 +620,7 @@ function SettingsPanel({
 function Home() {
   const [config, setConfig] = useState<BoardConfig>(loadConfig);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const dragRef = useWindowDrag<HTMLDivElement>();
 
   useEffect(() => {
     try {
@@ -580,7 +638,7 @@ function Home() {
   const topRightIndex = Math.min(cols - 1, count - 1);
 
   return (
-    <div className="h-[100dvh] w-full bg-background relative">
+    <div ref={dragRef} className="h-[100dvh] w-full bg-background relative">
       <div
         className="h-full w-full grid"
         style={{

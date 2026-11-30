@@ -43,3 +43,8 @@ input::placeholder {
   color: hsl(var(--muted-foreground));
   opacity: 0.5;
 }
+/* Pake's injected 20px drag strip would swallow clicks along the top of the
+   tiny desktop window; the app handles dragging itself (useWindowDrag). */
+#pake-top-dom {
+  display: none !important;
+}

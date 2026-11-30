@@ -14,6 +14,16 @@ compiled binary** — so there are no loose HTML/JS files in the `.app`, and the
 is no separate Rust source to maintain. Every content change requires a repackage
 (fast after the first compile: crates are cached, so it's re-embed + relink).
 
+The window is built with Pake's `--always-on-top`, so it floats above other
+apps. Remove that flag from `build-desktop.sh` to get a normal window.
+
+It is also frameless on macOS (no title bar or traffic lights) to keep it small:
+`scripts/desktop-pake.mjs` adds `.decorations(false)` to the window builder and
+stops Pake's window-state plugin from restoring the saved `decorated` flag.
+Press-and-drag anywhere in the app moves the window (`useWindowDrag` in
+`App.tsx`); a press without movement is still a normal click. Resize from the
+window edges; quit with Cmd-Q.
+
 ## Prerequisites
 
 - Node 18+ (`brew install node`)

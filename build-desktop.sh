@@ -74,7 +74,8 @@ echo "▶ Packaging with Pake (first run compiles Rust — a few minutes)…"
     --name "$APP_NAME" \
     --icon ./build-icon.png \
     --use-local-file \
-    --width 1200 --height 800 )
+    --width 520 --height 80 \
+    --always-on-top )
 
 echo ""
 echo "✅ Built $APP/$APP_NAME.dmg"
