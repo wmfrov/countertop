@@ -15,7 +15,8 @@ is no separate Rust source to maintain. Every content change requires a repackag
 (fast after the first compile: crates are cached, so it's re-embed + relink).
 
 The window is built with Pake's `--always-on-top`, so it floats above other
-apps. Remove that flag from `build-desktop.sh` to get a normal window.
+apps. Remove that flag from `build-desktop.sh` to get a normal window. See
+"Menu bar mode" below for the alternative with no window at all.
 
 It is also frameless on macOS (no title bar or traffic lights) to keep it small:
 `scripts/desktop-pake.mjs` adds `.decorations(false)` to the window builder and
@@ -23,6 +24,46 @@ stops Pake's window-state plugin from restoring the saved `decorated` flag.
 Press-and-drag anywhere in the app moves the window (`useWindowDrag` in
 `App.tsx`); a press without movement is still a normal click. Resize from the
 window edges; quit with Cmd-Q.
+
+## Menu bar mode
+
+Settings → **Show counters in** switches between **Floating window** (above)
+and **Menu bar**. The choice is saved and survives restarts. The option only
+appears in the desktop app, not in a browser.
+
+In menu bar mode there is no window and no Dock icon. Each counter is its own
+item at the top right of the menu bar, e.g. `TAKEN 12`, in board order:
+
+- **Click** a counter: add 1.
+- **Right-click** it: Decrement, Reset to 0, Settings…, Show as Floating Window,
+  Quit Countertop.
+- **Settings…** opens the board settings in a temporary 460×640 window; closing
+  the panel (Esc or click outside) hides it again.
+
+How it works: `scripts/desktop/countertop.rs` is copied into the isolated Pake
+template and registered in `lib.rs` by `scripts/desktop-pake.mjs`. The web app is
+still the only store of counts; it sends labels and counts to the native side
+(`countertop_sync`), and menu bar clicks come back as `countertop://action`
+events (the patch grants `core:event:allow-listen`). The mode is stored in a
+`countertop-display-mode` file in the app's config folder. Long labels are cut
+to 16 characters in the menu bar. macOS hides menu bar items that don't fit
+(e.g. behind the notch), so keep labels short if you have many counters.
+
+The patch also refuses unknown Pake templates. It was checked against Pake
+3.17.1 (compiled on Linux with `cargo check`) and applies cleanly to 3.21.0.
+The menu bar behavior itself needs macOS and has not been run yet.
+
+Testing on your Mac after `./build-desktop.sh`:
+
+1. Floating mode should look and drag exactly as before.
+2. Settings → Show counters in → Menu bar: the window and Dock icon disappear
+   and one menu bar item per counter appears in order.
+3. Click an item: it goes up by 1 (once per click). Right-click → Decrement and
+   Reset work; renaming, adding, or removing counters in Settings… updates
+   the menu bar.
+4. Quit and reopen: it starts in the menu bar with the same counts.
+5. Right-click → Show as Floating Window: the window and Dock icon return with
+   the same counts.
 
 ## Prerequisites
 

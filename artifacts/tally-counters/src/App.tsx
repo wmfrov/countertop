@@ -18,6 +18,16 @@ import {
 import { Slider } from "@/components/ui/slider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  type DisplayMode,
+  type MenuBarAction,
+  hasMenuBarSupport,
+  getDisplayMode,
+  setDisplayMode,
+  syncMenuBar,
+  settingsClosed,
+  listenDesktop,
+} from "./desktop";
 
 /* ------------------------------------------------------------------ */
 /* Config model + persistence                                          */
@@ -149,28 +159,48 @@ function loadConfig(): BoardConfig {
 /* Hooks                                                               */
 /* ------------------------------------------------------------------ */
 
-function useStickyState<T>(
-  defaultValue: T,
-  key: string,
-): [T, React.Dispatch<React.SetStateAction<T>>] {
-  const [value, setValue] = useState<T>(() => {
-    try {
-      const stickyValue = window.localStorage.getItem(key);
-      if (stickyValue === null) return defaultValue;
-      const parsed = JSON.parse(stickyValue);
-      return typeof parsed === typeof defaultValue
-        ? (parsed as T)
-        : defaultValue;
-    } catch {
-      return defaultValue;
-    }
-  });
+const countKey = (id: string) => `tally-count-${id}`;
+
+function readCount(id: string): number {
+  try {
+    const raw = window.localStorage.getItem(countKey(id));
+    if (raw === null) return 0;
+    const parsed = JSON.parse(raw);
+    return typeof parsed === "number" && Number.isFinite(parsed) ? parsed : 0;
+  } catch {
+    return 0;
+  }
+}
+
+type Counts = Record<string, number>;
+
+// Counts live on the board (not in each counter) so the menu bar can change
+// them too. Each count keeps its original localStorage key.
+function useCounts(ids: string[]) {
+  const [counts, setCounts] = useState<Counts>(() =>
+    Object.fromEntries(ids.map((id) => [id, readCount(id)])),
+  );
 
   useEffect(() => {
-    window.localStorage.setItem(key, JSON.stringify(value));
-  }, [key, value]);
+    for (const [id, value] of Object.entries(counts)) {
+      try {
+        window.localStorage.setItem(countKey(id), JSON.stringify(value));
+      } catch {
+        /* ignore quota / private mode errors */
+      }
+    }
+  }, [counts]);
 
-  return [value, setValue];
+  const update = (id: string, fn: (c: number) => number) =>
+    setCounts((prev) => ({ ...prev, [id]: Math.max(0, fn(prev[id] ?? readCount(id))) }));
+
+  const remove = (id: string) =>
+    setCounts((prev) => {
+      const { [id]: _removed, ...rest } = prev;
+      return rest;
+    });
+
+  return { counts, update, remove };
 }
 
 function useElementSize<T extends HTMLElement>() {
@@ -255,13 +285,16 @@ function useWindowDrag<T extends HTMLElement>() {
 function Counter({
   config,
   numberHeight,
+  count,
+  setCount,
   reserveCog = false,
 }: {
   config: CounterConfig;
   numberHeight: number;
+  count: number;
+  setCount: (fn: (c: number) => number) => void;
   reserveCog?: boolean;
 }) {
-  const [count, setCount] = useStickyState(0, `tally-count-${config.id}`);
   const [isAnimating, setIsAnimating] = useState(false);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [cellRef, cellSize] = useElementSize<HTMLDivElement>();
@@ -280,7 +313,7 @@ function Counter({
 
   const handleReset = (e: React.MouseEvent) => {
     e.stopPropagation();
-    setCount(0);
+    setCount(() => 0);
   };
 
   const digits = Math.max(1, String(count).length);
@@ -415,11 +448,17 @@ function SettingsPanel({
   onOpenChange,
   config,
   setConfig,
+  onRemoveCount,
+  displayMode,
+  onDisplayModeChange,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   config: BoardConfig;
   setConfig: React.Dispatch<React.SetStateAction<BoardConfig>>;
+  onRemoveCount: (id: string) => void;
+  displayMode: DisplayMode | null;
+  onDisplayModeChange: (mode: DisplayMode) => void;
 }) {
   const updateCounter = (id: string, patch: Partial<CounterConfig>) => {
     setConfig((prev) => ({
@@ -450,8 +489,9 @@ function SettingsPanel({
       if (prev.counters.length <= 1) return prev;
       return { ...prev, counters: prev.counters.filter((c) => c.id !== id) };
     });
+    onRemoveCount(id);
     try {
-      window.localStorage.removeItem(`tally-count-${id}`);
+      window.localStorage.removeItem(countKey(id));
     } catch {
       /* ignore */
     }
@@ -483,6 +523,29 @@ function SettingsPanel({
           <h3 className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
             Global
           </h3>
+
+          {displayMode && (
+            <div className="space-y-2">
+              <span className="text-sm">Show counters in</span>
+              <Select
+                value={displayMode}
+                onValueChange={(v) => onDisplayModeChange(v as DisplayMode)}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="window">Floating window</SelectItem>
+                  <SelectItem value="menubar">Menu bar</SelectItem>
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">
+                {displayMode === "menubar"
+                  ? "Click a counter in the menu bar to add 1. Right-click it to decrement, reset, open settings, or go back to the floating window."
+                  : "Menu bar shows each counter at the top right of your screen instead of this window."}
+              </p>
+            </div>
+          )}
 
           <div className="space-y-2">
             <div className="flex items-center justify-between text-sm">
@@ -621,6 +684,64 @@ function Home() {
   const [config, setConfig] = useState<BoardConfig>(loadConfig);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const dragRef = useWindowDrag<HTMLDivElement>();
+  const { counts, update, remove } = useCounts(config.counters.map((c) => c.id));
+  const [displayMode, setMode] = useState<DisplayMode | null>(null);
+
+  // Desktop app only: load the display mode and follow changes made from the
+  // menu bar ("Show as Floating Window").
+  useEffect(() => {
+    if (!hasMenuBarSupport()) return;
+    getDisplayMode()
+      .then(setMode)
+      .catch((error) => console.error("Could not read display mode", error));
+    return listenDesktop<DisplayMode>("countertop://mode", (mode) => {
+      setMode(mode);
+      setSettingsOpen(false);
+    });
+  }, []);
+
+  useEffect(
+    () =>
+      listenDesktop<MenuBarAction>("countertop://action", ({ id, action }) => {
+        if (action === "open-settings") setSettingsOpen(true);
+        else if (action === "increment") update(id, (c) => c + 1);
+        else if (action === "decrement") update(id, (c) => c - 1);
+        else if (action === "reset") update(id, () => 0);
+      }),
+    // `update` only uses the functional state setter, so it never goes stale.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
+  // Keep the menu bar items in step with labels, order, and counts.
+  const menuBarItems = JSON.stringify(
+    config.counters.map((c) => ({ id: c.id, label: c.label, count: counts[c.id] ?? 0 })),
+  );
+  useEffect(() => {
+    if (!hasMenuBarSupport()) return;
+    syncMenuBar(JSON.parse(menuBarItems)).catch((error) =>
+      console.error("Could not update the menu bar", error),
+    );
+  }, [menuBarItems]);
+
+  const onSettingsOpenChange = (open: boolean) => {
+    setSettingsOpen(open);
+    if (!open && displayMode === "menubar") {
+      settingsClosed().catch((error) => console.error("Could not hide settings", error));
+    }
+  };
+
+  const changeDisplayMode = (mode: DisplayMode) => {
+    setDisplayMode(mode)
+      .then(() => {
+        setMode(mode);
+        setSettingsOpen(false);
+      })
+      .catch((error) => {
+        console.error("Could not change display mode", error);
+        window.alert(`Could not switch display mode: ${error}`);
+      });
+  };
 
   useEffect(() => {
     try {
@@ -651,6 +772,8 @@ function Home() {
             key={c.id}
             config={c}
             numberHeight={config.numberHeight}
+            count={counts[c.id] ?? 0}
+            setCount={(fn) => update(c.id, fn)}
             reserveCog={i === topRightIndex}
           />
         ))}
@@ -666,9 +789,12 @@ function Home() {
 
       <SettingsPanel
         open={settingsOpen}
-        onOpenChange={setSettingsOpen}
+        onOpenChange={onSettingsOpenChange}
         config={config}
         setConfig={setConfig}
+        onRemoveCount={remove}
+        displayMode={displayMode}
+        onDisplayModeChange={changeDisplayMode}
       />
     </div>
   );

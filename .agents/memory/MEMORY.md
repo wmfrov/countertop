@@ -1,1 +1,1 @@
-- [Desktop first-click confirmation](desktop-first-click.md) — native click-through fix confirmed working on macOS.
+- [Desktop first-click confirmation](desktop-first-click.md) — native click-through fix confirmed working on macOS.- [Compile-checking Pake patches](pake-rust-check.md) — nix+rustup recipe to cargo-check patched Pake on Linux; template quirks.
